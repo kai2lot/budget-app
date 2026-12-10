@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 data/
+대화내용/
 *.log
 .DS_Store
 Thumbs.db

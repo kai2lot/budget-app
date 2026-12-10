@@ -130,7 +130,11 @@ python -m budget_app recurring generate --month 2026-12
 
 ---
 
-## 6. 테스트 실행
+## 6. 테스트 실행 및 대화형 메뉴 실행
 ```bash
+# 전체 단위 테스트 실행 (9개 테스트)
 python -m unittest discover -s tests -v
+
+# 번호 선택형 대화형 콘솔 메뉴 실행
+python -m budget_app
 ```
