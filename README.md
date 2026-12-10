@@ -9,6 +9,11 @@
 - **요구 환경**: Python 3.10 이상 (외부 패키지 설치 불필요 — 표준 라이브러리 전용)
 - **기본 실행 형식**:
   ```bash
+  # 번호 선택형 대화형 콘솔 메뉴 실행 (명령어 생략 가능)
+  python -m budget_app
+  python -m budget_app menu
+
+  # 개별 서브커맨드 직접 실행
   python -m budget_app <command> [options]
   ```
 - **도움말 확인**:

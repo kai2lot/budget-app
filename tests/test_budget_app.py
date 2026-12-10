@@ -181,6 +181,16 @@ class BudgetAppTestCase(unittest.TestCase):
         self.assertEqual(code_rg2, 0)
         self.assertIn("created=0, skipped=1", out_rg2)
 
+    def test_09_interactive_menu_mode(self) -> None:
+        self.service.add_transaction(date="2024-07-01", tx_type="expense", category="food", amount=13000, memo="메뉴테스트")
+        # 메뉴 진입 -> 2(목록, 엔터) -> 6(카테고리) -> 1(목록) -> 0(종료)
+        code, out, err = self._run_cli([], inputs=["2", "", "6", "1", "0"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("나만의 용돈 기입장", out)
+        self.assertIn("메뉴테스트", out)
+        self.assertIn("- food", out)
+        self.assertIn("종료합니다", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,7 +63,10 @@ def build_parser() -> FriendlyArgumentParser:
         help="실행 로그 및 소요 시간(데코레이터) 출력 활성화",
     )
 
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=False)
+
+    # 0. menu (대화형 콘솔 메뉴)
+    subparsers.add_parser("menu", help="번호 선택형 대화형 콘솔 메뉴 실행 (명령어 생략 시 기본 실행)")
 
     # 1. add (대화형 기본)
     subparsers.add_parser("add", help="대화형으로 새 거래 내역 추가")
@@ -194,6 +197,161 @@ def _run_recurring_add_interactive(service: BudgetService, input_fn: Callable[[s
     return 0
 
 
+def _print_summary(service: BudgetService, month: str, top: int = 5) -> None:
+    s = service.get_monthly_summary(month=month, top=top)
+    if s.count == 0:
+        print(f"[{s.month}] 데이터 없음")
+        if s.budget_amount is not None:
+            print(f"설정 예산: {s.budget_amount:,}원 (사용률 0.0%)")
+        return
+    print(f"=== {s.month} 월별 요약 (총 {s.count}건) ===")
+    print(f"총 수입: {s.total_income:,}원")
+    print(f"총 지출: {s.total_expense:,}원")
+    print(f"잔액: {s.balance:,}원")
+    if s.budget_amount is not None and s.budget_usage_pct is not None:
+        print(f"예산: {s.budget_amount:,}원 (사용률 {s.budget_usage_pct:.1f}%)")
+        if s.budget_exceeded:
+            over = s.total_expense - s.budget_amount
+            print(f"[경고] 예산을 {over:,}원 초과했습니다!")
+    else:
+        print("예산: 미설정 ('budget set'으로 월 예산을 설정할 수 있습니다)")
+
+    print(f"\n지출 TOP {top}")
+    if not s.top_expenses:
+        print("- 지출 내역 없음")
+    else:
+        for rank, (cat, amt) in enumerate(s.top_expenses, start=1):
+            print(f"{rank}) {cat} {amt:,}원")
+
+
+def _run_menu_loop(service: BudgetService, input_fn: Callable[[str], str] = input) -> int:
+    """번호 선택으로 모든 기능을 사용할 수 있는 대화형 콘솔 메뉴."""
+    menu_text = (
+        "\n========================================\n"
+        "   나만의 용돈 기입장 (Budget App)\n"
+        "========================================\n"
+        " 1. 거래 추가 (add)\n"
+        " 2. 거래 목록 보기 (list)\n"
+        " 3. 거래 검색 (search)\n"
+        " 4. 월별 요약 & 예산 현황 (summary)\n"
+        " 5. 월 예산 설정 (budget set)\n"
+        " 6. 카테고리 관리 (list / add / remove)\n"
+        " 7. 거래 수정 (update)\n"
+        " 8. 거래 삭제 (delete)\n"
+        " 9. CSV 가져오기 / 내보내기\n"
+        "10. 데이터 백업 (backup)\n"
+        " 0. 종료\n"
+        "----------------------------------------"
+    )
+    while True:
+        print(menu_text)
+        choice = input_fn("메뉴 번호 선택: ").strip()
+        try:
+            if choice == "0":
+                print("용돈 기입장을 종료합니다.")
+                return 0
+            if choice == "1":
+                _run_add_interactive(service, input_fn=input_fn)
+            elif choice == "2":
+                raw_lim = input_fn("조회 개수 (엔터 시 20): ").strip()
+                limit = int(raw_lim) if raw_lim else 20
+                print(format_transactions(service.list_transactions(limit=limit)))
+            elif choice == "3":
+                d_from = input_fn("시작일 YYYY-MM-DD (없으면 엔터): ").strip() or None
+                d_to = input_fn("종료일 YYYY-MM-DD (없으면 엔터): ").strip() or None
+                cat = input_fn("카테고리 (없으면 엔터): ").strip() or None
+                tx_type = input_fn("타입 income/expense (없으면 엔터): ").strip() or None
+                kw = input_fn("메모 키워드 (없으면 엔터): ").strip() or None
+                tag = input_fn("태그 (없으면 엔터): ").strip() or None
+                print(
+                    format_transactions(
+                        service.search_transactions(
+                            date_from=d_from,
+                            date_to=d_to,
+                            category=cat,
+                            tx_type=tx_type,
+                            keyword=kw,
+                            tag=tag,
+                        )
+                    )
+                )
+            elif choice == "4":
+                month = input_fn("대상 월 (YYYY-MM): ").strip()
+                raw_top = input_fn("지출 TOP N (엔터 시 5): ").strip()
+                top = int(raw_top) if raw_top else 5
+                _print_summary(service, month=month, top=top)
+            elif choice == "5":
+                month = input_fn("대상 월 (YYYY-MM): ").strip()
+                amount = input_fn("예산 금액(양수): ").strip()
+                b = service.set_budget(month=month, amount=amount)
+                print(f"[저장 완료] {b.month} 예산 {b.amount:,}원")
+            elif choice == "6":
+                sub = input_fn("작업 선택 (1:목록 / 2:추가 / 3:삭제): ").strip()
+                if sub == "1":
+                    for c in service.list_categories():
+                        print(f"- {c}")
+                elif sub == "2":
+                    name = input_fn("추가할 카테고리명: ").strip()
+                    print(f"[저장 완료] category={service.add_category(name)}")
+                elif sub == "3":
+                    name = input_fn("삭제할 카테고리명: ").strip()
+                    print(f"[삭제 완료] category={service.remove_category(name)}")
+                else:
+                    print("[오류] 1, 2, 3 중 하나를 입력하세요.")
+            elif choice == "7":
+                tx_id = input_fn("수정할 거래 ID (예: TX-000001): ").strip()
+                d_val = input_fn("새 날짜 YYYY-MM-DD (변경 안 함은 엔터): ").strip() or None
+                t_val = input_fn("새 타입 income/expense (변경 안 함은 엔터): ").strip() or None
+                c_val = input_fn("새 카테고리 (변경 안 함은 엔터): ").strip() or None
+                a_val = input_fn("새 금액 (변경 안 함은 엔터): ").strip() or None
+                m_val = input_fn("새 메모 (변경 안 함은 엔터): ").strip() or None
+                tags_val = input_fn("새 태그 쉼표구분 (변경 안 함은 엔터): ").strip() or None
+                tx = service.update_transaction(
+                    tx_id,
+                    date=d_val,
+                    tx_type=t_val,
+                    category=c_val,
+                    amount=a_val,
+                    memo=m_val,
+                    tags_raw=tags_val,
+                )
+                print(f"[수정 완료] id={tx.id}")
+                print(format_transactions([tx]))
+            elif choice == "8":
+                tx_id = input_fn("삭제할 거래 ID (예: TX-000001): ").strip()
+                print(f"[삭제 완료] id={service.delete_transaction(tx_id)}")
+            elif choice == "9":
+                sub = input_fn("작업 선택 (1:가져오기 import / 2:내보내기 export): ").strip()
+                if sub == "1":
+                    src = input_fn("가져올 CSV 경로 (예: sample_import.csv): ").strip()
+                    imp, skp, warns = service.import_csv(Path(src))
+                    for w in warns:
+                        print(f"[주의] {w}")
+                    print(f"[완료] imported={imp}, skipped={skp}")
+                elif sub == "2":
+                    out = input_fn("저장할 CSV 경로 (예: export.csv): ").strip()
+                    month = input_fn("대상 월 YYYY-MM (기간 지정 시 엔터): ").strip() or None
+                    d_from = None
+                    d_to = None
+                    if not month:
+                        d_from = input_fn("시작일 YYYY-MM-DD: ").strip() or None
+                        d_to = input_fn("종료일 YYYY-MM-DD: ").strip() or None
+                    cnt = service.export_csv(Path(out), month=month, date_from=d_from, date_to=d_to)
+                    print(f"[완료] {out} ({cnt} records)")
+                else:
+                    print("[오류] 1 또는 2를 입력하세요.")
+            elif choice == "10":
+                print(f"[백업 완료] {service.backup()}")
+            else:
+                print("[오류] 0~10 사이의 메뉴 번호를 입력하세요.")
+        except AppError as err:
+            print(f"[오류] {err.message}")
+            if err.hint:
+                print(f"[힌트] {err.hint}")
+        except ValueError:
+            print("[오류] 숫자를 올바르게 입력하세요.")
+
+
 @handle_cli_errors
 def main(argv: Sequence[str] | None = None, input_fn: Callable[[str], str] = input) -> int:
     parser = build_parser()
@@ -205,6 +363,9 @@ def main(argv: Sequence[str] | None = None, input_fn: Callable[[str], str] = inp
 
     configure_logging(verbose=args.verbose)
     service = BudgetService(Path(args.data_dir))
+
+    if args.command is None or args.command == "menu":
+        return _run_menu_loop(service, input_fn=input_fn)
 
     if args.command == "add":
         return _run_add_interactive(service, input_fn=input_fn)
@@ -227,30 +388,7 @@ def main(argv: Sequence[str] | None = None, input_fn: Callable[[str], str] = inp
         return 0
 
     if args.command == "summary":
-        s = service.get_monthly_summary(month=args.month, top=args.top)
-        if s.count == 0:
-            print(f"[{s.month}] 데이터 없음")
-            if s.budget_amount is not None:
-                print(f"설정 예산: {s.budget_amount:,}원 (사용률 0.0%)")
-            return 0
-        print(f"=== {s.month} 월별 요약 (총 {s.count}건) ===")
-        print(f"총 수입: {s.total_income:,}원")
-        print(f"총 지출: {s.total_expense:,}원")
-        print(f"잔액: {s.balance:,}원")
-        if s.budget_amount is not None and s.budget_usage_pct is not None:
-            print(f"예산: {s.budget_amount:,}원 (사용률 {s.budget_usage_pct:.1f}%)")
-            if s.budget_exceeded:
-                over = s.total_expense - s.budget_amount
-                print(f"[경고] 예산을 {over:,}원 초과했습니다!")
-        else:
-            print("예산: 미설정 ('budget set'으로 월 예산을 설정할 수 있습니다)")
-
-        print(f"\n지출 TOP {args.top}")
-        if not s.top_expenses:
-            print("- 지출 내역 없음")
-        else:
-            for rank, (cat, amt) in enumerate(s.top_expenses, start=1):
-                print(f"{rank}) {cat} {amt:,}원")
+        _print_summary(service, month=args.month, top=args.top)
         return 0
 
     if args.command == "budget":
