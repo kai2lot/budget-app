@@ -369,6 +369,13 @@ class BudgetService:
     @log_execution
     @measure_time
     def import_csv(self, src_path: Path) -> tuple[int, int, list[str]]:
+        """UTF-8 CSV를 읽어 거래를 일괄 등록한다.
+
+        부분성/롤백 정책:
+        - 필수 헤더(date, type, category, amount) 누락 시 1건도 반영하지 않고 즉시 중단한다.
+        - 헤더 통과 후 개별 행 검증 실패는 해당 행만 건너뛰는 부분 성공(Skip-and-Report) 정책을 적용하며,
+          (imported, skipped, warnings) 튜플로 행 번호와 사유를 함께 반환한다.
+        """
         if not src_path.exists():
             raise AppError(
                 f"가져올 CSV 파일을 찾을 수 없습니다: '{src_path}'",

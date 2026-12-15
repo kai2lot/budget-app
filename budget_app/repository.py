@@ -1,4 +1,9 @@
-"""JSONL 기반 영구 저장소 계층 (제너레이터 스트리밍 + 원자적 파일 교체 + 백업)."""
+"""JSONL 기반 영구 저장소 계층 (제너레이터 스트리밍 + 원자적 파일 교체 + 백업).
+
+- 포맷 선택: 리스트(tags)·정수(amount)·특수문자 안전성과 O(1) append에 강한 JSONL 채택(외부 교환은 CSV).
+- 대용량(10만 건+) 고려: stream_all()은 O(1)/O(K) 메모리로 조회·집계하며, 단일 파일 update/delete의
+  O(N) 재작성 및 next_id/find_by_id 선형 스캔 한계는 월별 샤딩·인덱스·SQLite 전환으로 완화 가능.
+"""
 
 from __future__ import annotations
 
